@@ -14,8 +14,8 @@ TEMPLATE_DIRECTORY = Path("templates")
 STATIC_DIRECTORY = Path("static")
 PUBLIC_DIRECTORY = Path("public")
 # The design lives in the design submodule; the blog copies only the files a page loads
-DESIGN_DIRECTORY = Path("design")
-DESIGN_ASSETS = ["design.css", "design.js", "fonts", "diagrams"]
+DESIGN_DIRECTORY = Path("design/elements")
+DESIGN_ASSETS = ["design.css", "design.js", "fonts"]
 
 # Language declared per document as `<!-- lang: ko -->`; unmarked documents fall back to SITE_LANGUAGE
 SITE_LANGUAGE = "ko"
@@ -95,6 +95,7 @@ MERMAID_PATTERN = re.compile(r'<pre data-lang="mermaid"><code>(.*?)</code></pre>
 
 # Diagrams are rendered to SVG ahead of time, named by the sha256 of the fence body, so the build
 # needs no Node or browser. A missing or stale SVG leaves the fence as code, which still reads.
+# No diagrams folder exists until yoonkiwoong/design#13 decides where the SVGs go, so every fence stays code.
 def convert_mermaid(match):
     source = html.unescape(match.group(1)).strip()
     name = hashlib.sha256(source.encode()).hexdigest()[:12]
