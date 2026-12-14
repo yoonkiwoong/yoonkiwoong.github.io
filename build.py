@@ -14,8 +14,8 @@ TEMPLATE_DIRECTORY = Path("templates")
 STATIC_DIRECTORY = Path("static")
 PUBLIC_DIRECTORY = Path("public")
 # The design lives in the design submodule; the blog copies only the files a page loads
-DESIGN_DIRECTORY = Path("design/elements")
-DESIGN_ASSETS = ["design.css", "design.js", "fonts"]
+DESIGN_DIRECTORY = Path("design")
+DESIGN_ASSETS = ["elements/design.css", "elements/design.js", "elements/fonts", "blog/blog.css"]
 
 # Language declared per document as `<!-- lang: ko -->`; unmarked documents fall back to SITE_LANGUAGE
 SITE_LANGUAGE = "ko"
@@ -42,7 +42,7 @@ def copy_static_files():
         shutil.copytree(STATIC_DIRECTORY, PUBLIC_DIRECTORY / "static")
     for asset in DESIGN_ASSETS:
         source = DESIGN_DIRECTORY / asset
-        target = PUBLIC_DIRECTORY / "static" / "design" / asset
+        target = PUBLIC_DIRECTORY / "static" / "design" / source.name
         if source.is_dir():
             shutil.copytree(source, target)
         else:
