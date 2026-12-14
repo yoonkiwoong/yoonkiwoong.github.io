@@ -1,4 +1,3 @@
-import hashlib
 import html
 import re
 import shutil
@@ -90,25 +89,6 @@ def convert_alerts(converted_html):
 
 # design.js reads the language from pre[data-lang], not from the code element's class
 CODE_BLOCK_PATTERN = re.compile(r'<pre><code class="language-([\w+-]+)">')
-MERMAID_PATTERN = re.compile(r'<pre data-lang="mermaid"><code>(.*?)</code></pre>', re.DOTALL)
-
-
-# Diagrams are rendered to SVG ahead of time, named by the sha256 of the fence body, so the build
-# needs no Node or browser. A missing or stale SVG leaves the fence as code, which still reads.
-# No diagrams folder exists until yoonkiwoong/design#13 decides where the SVGs go, so every fence stays code.
-def convert_mermaid(match):
-    source = html.unescape(match.group(1)).strip()
-    name = hashlib.sha256(source.encode()).hexdigest()[:12]
-    light = DESIGN_DIRECTORY / "diagrams" / f"{name}-light.svg"
-    dark = DESIGN_DIRECTORY / "diagrams" / f"{name}-dark.svg"
-    if not (light.exists() and dark.exists()):
-        return match.group(0)
-    return (
-        '<picture>'
-        f'<source srcset="/static/design/diagrams/{dark.name}" media="(prefers-color-scheme: dark)">'
-        f'<img src="/static/design/diagrams/{light.name}" alt="{html.escape(source)}">'
-        '</picture>'
-    )
 
 
 def convert_markdown_to_html(raw_text, add_anchors=True):
@@ -117,7 +97,6 @@ def convert_markdown_to_html(raw_text, add_anchors=True):
     converted_html = markdown.markdown(convert_strikethrough(raw_text),
                                        extensions=['fenced_code', 'tables', 'footnotes', 'sane_lists'])
     converted_html = CODE_BLOCK_PATTERN.sub(r'<pre data-lang="\1"><code>', converted_html)
-    converted_html = MERMAID_PATTERN.sub(convert_mermaid, converted_html)
     converted_html = convert_alerts(converted_html)
     # Markdown tables have no wrapper, so a wide one would push the whole page sideways on a phone
     converted_html = converted_html.replace('<table>', '<div class="table-scroll"><table>').replace('</table>', '</table></div>')
