@@ -77,7 +77,7 @@ def convert_strikethrough(raw_text):
                    for part in parts)
 
 
-# GFM alerts stay blockquotes and only gain the callout color (DESIGN.md, 문서 요소 4)
+# GFM alerts stay blockquotes and only gain the callout color (rules/DESIGN.md, Callout)
 ALERT_CLASSES = {"NOTE": "info", "TIP": "info", "IMPORTANT": "warn", "WARNING": "warn", "CAUTION": "fail"}
 ALERT_PATTERN = re.compile(r'<blockquote>\s*<p>\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*')
 
