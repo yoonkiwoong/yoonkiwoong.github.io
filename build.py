@@ -363,23 +363,29 @@ def generate_posts(posts):
         copy_assets(post["path"].parent, post_directory)
 
 
-# GitHub Pages has no redirect rules, so each old URL gets a page that forwards to the new one.
+# GitHub Pages has no redirect rules, so an old URL gets a page that forwards to the new one.
 # Runs after generate_posts: an old URL that another post uses now stays with that post.
-def generate_redirects(posts):
-    for post in posts:
-        for old_url in post["old_urls"]:
-            redirect_file = PUBLIC_DIRECTORY / old_url / "index.html"
-            if not redirect_file.exists():
-                title = html.escape(post["title"])
-                write_file(redirect_file, f'''<!DOCTYPE html>
+def write_redirect(old_url, new_url, title):
+    redirect_file = PUBLIC_DIRECTORY / old_url / "index.html"
+    if redirect_file.exists():
+        return
+    title = html.escape(title)
+    write_file(redirect_file, f'''<!DOCTYPE html>
 <html lang="en">
 <meta charset="UTF-8">
 <title>{title}</title>
-<link rel="canonical" href="https://yoonkiwoong.github.io/{post["url"]}">
-<meta http-equiv="refresh" content="0; url=/{post["url"]}">
-<a href="/{post["url"]}">{title}</a>
+<link rel="canonical" href="https://yoonkiwoong.github.io/{new_url}">
+<meta http-equiv="refresh" content="0; url=/{new_url}">
+<a href="/{new_url}">{title}</a>
 </html>
 ''')
+
+
+def generate_redirects(posts):
+    write_redirect("archive/", "post/", "Post")
+    for post in posts:
+        for old_url in post["old_urls"]:
+            write_redirect(old_url, post["url"], post["title"])
 
 
 def generate_index(posts):
@@ -398,30 +404,30 @@ def generate_index(posts):
     copy_assets(latest_post["path"].parent, PUBLIC_DIRECTORY)
 
 
-def generate_archive(posts):
-    archive_content = "<h1>Archive</h1>"
+def generate_post_list(posts):
+    list_content = "<h1>Post</h1>"
 
     for year, group in groupby(posts, key=get_post_year):
-        archive_content += f"<h2>{year}</h2><ul>"
+        list_content += f"<h2>{year}</h2><ul>"
         for post in group:
-            archive_content += f'<li><a href="/{post["url"]}">{html.escape(post["title"])}</a> | <small>{post["published_date"]}</small></li>'
-        archive_content += "</ul>"
+            list_content += f'<li><a href="/{post["url"]}">{html.escape(post["title"])}</a> | <small>{post["published_date"]}</small></li>'
+        list_content += "</ul>"
 
     meta_tags = render_meta_tags(
-        title="Archive | YOONKIWOONG",
-        description="Archive of all posts by YOONKIWOONG",
+        title="Post | YOONKIWOONG",
+        description="All posts by YOONKIWOONG",
         image_url="https://yoonkiwoong.github.io/static/og-image.jpg",
-        url="https://yoonkiwoong.github.io/archive/"
+        url="https://yoonkiwoong.github.io/post/"
     )
 
-    archive_html = render_template("common.html", {
+    list_html = render_template("common.html", {
         "lang": SITE_LANGUAGE,
-        "title": "Archive | YOONKIWOONG",
-        "content": archive_content,
+        "title": "Post | YOONKIWOONG",
+        "content": list_content,
         "meta_tags": meta_tags,
-        "canonical_url": "https://yoonkiwoong.github.io/archive/"
+        "canonical_url": "https://yoonkiwoong.github.io/post/"
     })
-    write_file(PUBLIC_DIRECTORY / "archive" / "index.html", archive_html)
+    write_file(PUBLIC_DIRECTORY / "post" / "index.html", list_html)
 
 
 def main():
@@ -431,7 +437,7 @@ def main():
     generate_about()
 
     posts = collect_posts()
-    generate_archive(posts)
+    generate_post_list(posts)
 
     generate_posts(posts)
     generate_redirects(posts)
