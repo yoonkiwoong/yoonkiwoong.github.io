@@ -277,11 +277,12 @@ def collect_posts():
     post_file_by_url = {}
     for post_file in POSTS_DIRECTORY.rglob("*.md"):
         post_directory = post_file.parent
-        post_date = post_directory.name
+        # The folder name is YYYY-MM-DD, or YYYY-MM-DD-slug when the post needs its own URL
+        folder_name = post_directory.name
         # Posts without git history (new posts before their first commit) fall back to the folder-name date
-        published_date = get_published_date(post_directory) or post_date
+        published_date = get_published_date(post_directory) or folder_name[:10]
         updated_date = get_updated_date(post_directory)
-        post_url = f"post/{post_date}/"
+        post_url = f"post/{folder_name}/"
 
         # The URL carries only the folder name, so two posts in one folder would write the same
         # index.html and the later one would silently replace the earlier. Stop the build instead.
@@ -295,7 +296,6 @@ def collect_posts():
 
         posts.append({
             "title": post_file.stem,
-            "date": post_date,
             "published_date": published_date,
             "updated_date": updated_date,
             "url": post_url,
