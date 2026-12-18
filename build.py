@@ -20,16 +20,17 @@ DESIGN_ASSETS = ["elements/design.css", "elements/design.js", "elements/fonts", 
 SITE_LANGUAGE = "ko"
 LANGUAGE_PATTERN = re.compile(r'<!--\s*lang:\s*(en|ko)\s*-->\s*')
 
-# A post lives in content/posts/YYYY-MM-DD/<number>/ and declares its slug on the first line as
-# `<!-- slug: why-i-added-rss -->`. The folder never changes, so a new title or slug keeps the git dates.
+# A post lives in content/posts/YYYY-MM-DD/<number>/. The folder never changes, so a new title keeps the git dates.
 POST_FOLDER_PATTERN = re.compile(r'(\d{4}-\d{2}-\d{2})/(\d+)')
-SLUG_LINE = r'<!--\s*slug:\s*([a-z0-9]+(?:-[a-z0-9]+)*)\s*-->'
-SLUG_PATTERN = re.compile(SLUG_LINE + r'\s*')
-# In `git log -p --unified=0`, a hunk that starts at new line 1. Only the first line counts, so a post
-# that shows a slug line in a code block does not gain an old slug.
-COMMITTED_SLUG_PATTERN = re.compile(r'^@@ -\S+ \+1(?:,\d+)? @@.*\n(?:-.*\n)*\+' + SLUG_LINE, re.MULTILINE)
 # Published before slugs existed; their URLs stay /post/YYYY-MM-DD/
 DATE_URL_FOLDERS = {"2025-11-16", "2025-11-17"}
+# The build cannot translate, so a Korean title declares its slug on the first line: `<!-- slug: hangul-url-story -->`
+SLUG_LINE = r'<!--\s*slug:\s*([a-z0-9]+(?:-[a-z0-9]+)*)\s*-->'
+SLUG_PATTERN = re.compile(r'\A' + SLUG_LINE + r'\s*')
+# Both read `git log -p --unified=0`. The slug must be in a hunk that starts at new line 1, so that
+# a slug line shown in a code block does not count.
+COMMITTED_SLUG_PATTERN = re.compile(r'^@@ -\S+ \+1(?:,\d+)? @@.*\n(?:-.*\n)*\+' + SLUG_LINE, re.MULTILINE)
+COMMITTED_TITLE_PATTERN = re.compile(r'^\+\+\+ b/.*/(.+)\.md\t?$', re.MULTILINE)
 
 
 def initialize_directory(path):
@@ -122,9 +123,14 @@ def extract_language(raw_text):
     return language, LANGUAGE_PATTERN.sub('', raw_text, count=1)
 
 
-def extract_slug(raw_text):
+def make_title_slug(title):
+    slug = make_url_slug(title)
+    return slug if slug.isascii() else ""
+
+
+def extract_slug(title, raw_text):
     match = SLUG_PATTERN.match(raw_text)
-    return match.group(1) if match else None
+    return match.group(1) if match else make_title_slug(title)
 
 
 def render_template(template_name, context):
@@ -175,7 +181,7 @@ def render_post(post, previous_post=None, next_post=None, published_date=None, u
 
     post_navigation += '</nav>'
 
-    language, raw_body = extract_language(SLUG_PATTERN.sub('', read_file(post["path"]), count=1))
+    language, raw_body = extract_language(SLUG_PATTERN.sub('', read_file(post["path"])))
     post_body = convert_markdown_to_html(raw_body)
     escaped_title = html.escape(post["title"])
 
@@ -250,21 +256,18 @@ def get_updated_date(post_directory):
         return None
 
 
-# Every slug the post was ever committed with, so a link shared before a title change still works
+# Every slug the post was committed with, so a link shared before a title change still works.
+# --no-renames lists a renamed file as a new one, which keeps each old title in the log.
 def get_old_slugs(post_directory, current_slug):
-    try:
-        log_result = subprocess.run(
-            ['git', 'log', '-p', '--unified=0', '--format=', '--', str(post_directory)],
-            capture_output=True,
-            text=True,
-            check=True
-        )
-    except subprocess.CalledProcessError:
-        return []
-    return sorted(set(COMMITTED_SLUG_PATTERN.findall(log_result.stdout)) - {current_slug})
+    log = subprocess.run(
+        ['git', '-c', 'core.quotepath=false', 'log', '-p', '--unified=0', '--no-renames', '--format=', '--', str(post_directory)],
+        capture_output=True,
+        text=True
+    ).stdout
+    slugs = set(COMMITTED_SLUG_PATTERN.findall(log)) | set(map(make_title_slug, COMMITTED_TITLE_PATTERN.findall(log)))
+    return sorted(slugs - {current_slug, ""})
 
 
-# Posts published on the same day follow their folder order, so the later number is the newer post
 def get_post_order(post):
     return post["published_date"], post["folder_date"], post["number"]
 
@@ -305,43 +308,32 @@ def generate_about():
 
 def collect_posts():
     posts = []
-    post_file_by_folder = {}
-    post_file_by_url = {}
+    post_file_by_place = {}
     for post_file in POSTS_DIRECTORY.rglob("*.md"):
         post_directory = post_file.parent
         folder = post_directory.relative_to(POSTS_DIRECTORY).as_posix()
-        slug = extract_slug(read_file(post_file))
 
         if folder in DATE_URL_FOLDERS:
-            folder_date, number = folder, 0
+            folder_date, number, old_slugs = folder, 0, []
             post_url = f"post/{folder}/"
         else:
             folder_match = POST_FOLDER_PATTERN.fullmatch(folder)
+            slug = extract_slug(post_file.stem, read_file(post_file))
             if not folder_match or not slug:
                 raise SystemExit(
-                    f"{post_file} has no URL. Put the post in content/posts/YYYY-MM-DD/<number>/ "
-                    "and write <!-- slug: lowercase-english-words --> on its first line."
+                    f"{post_file} has no URL. Put it in content/posts/YYYY-MM-DD/<number>/, "
+                    "and when the title is not in English, write <!-- slug: english-words --> on the first line."
                 )
             folder_date, number = folder_match.group(1), int(folder_match.group(2))
+            old_slugs = get_old_slugs(post_directory, slug)
             post_url = f"post/{folder_date}/{slug}/"
 
-        # Dates and old slugs are read per folder, so two posts in one folder would mix them
-        if folder in post_file_by_folder:
-            raise SystemExit(
-                f"Two posts share one folder: {post_file_by_folder[folder]} and {post_file}. "
-                "Give each post its own numbered folder."
-            )
-        post_file_by_folder[folder] = post_file
-
-        # Two posts with one URL would write the same index.html and the later one would silently
-        # replace the earlier. Stop the build instead.
-        if post_url in post_file_by_url:
-            raise SystemExit(
-                f"Two posts would share /{post_url}: "
-                f"{post_file_by_url[post_url]} and {post_file}. "
-                "Give one of them another slug."
-            )
-        post_file_by_url[post_url] = post_file
+        # Two posts with one URL would silently replace each other, and two in one folder would mix
+        # their dates and old slugs, which are read per folder. Stop the build instead.
+        for place in (str(post_directory), f"/{post_url}"):
+            if place in post_file_by_place:
+                raise SystemExit(f"Two posts share {place}: {post_file_by_place[place]} and {post_file}")
+            post_file_by_place[place] = post_file
 
         posts.append({
             "title": post_file.stem,
@@ -351,7 +343,7 @@ def collect_posts():
             "published_date": get_published_date(post_directory) or folder_date,
             "updated_date": get_updated_date(post_directory),
             "url": post_url,
-            "old_urls": [f"post/{folder_date}/{old_slug}/" for old_slug in get_old_slugs(post_directory, slug)],
+            "old_urls": [f"post/{folder_date}/{old_slug}/" for old_slug in old_slugs],
             "path": post_file
         })
     return sorted(posts, key=get_post_order, reverse=True)
@@ -371,27 +363,21 @@ def generate_posts(posts):
         copy_assets(post["path"].parent, post_directory)
 
 
-# GitHub Pages serves files only and has no redirect rules, so each old URL gets its own page.
-# Runs after generate_posts: when another post now uses an old slug, that post keeps the URL.
+# GitHub Pages has no redirect rules, so each old URL gets a page that forwards to the new one.
+# Runs after generate_posts: an old URL that another post uses now stays with that post.
 def generate_redirects(posts):
     for post in posts:
-        new_url = f"/{post['url']}"
         for old_url in post["old_urls"]:
             redirect_file = PUBLIC_DIRECTORY / old_url / "index.html"
-            if redirect_file.exists():
-                continue
-            title = html.escape(post["title"])
-            write_file(redirect_file, f'''<!DOCTYPE html>
+            if not redirect_file.exists():
+                title = html.escape(post["title"])
+                write_file(redirect_file, f'''<!DOCTYPE html>
 <html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <title>{title} | YOONKIWOONG</title>
-    <link rel="canonical" href="https://yoonkiwoong.github.io{new_url}">
-    <meta http-equiv="refresh" content="0; url={new_url}">
-</head>
-<body>
-    <p><a href="{new_url}">{title}</a></p>
-</body>
+<meta charset="UTF-8">
+<title>{title}</title>
+<link rel="canonical" href="https://yoonkiwoong.github.io/{post["url"]}">
+<meta http-equiv="refresh" content="0; url=/{post["url"]}">
+<a href="/{post["url"]}">{title}</a>
 </html>
 ''')
 
