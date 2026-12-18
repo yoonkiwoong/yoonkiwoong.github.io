@@ -162,6 +162,13 @@ def render_meta_tags(title, description, image_url, url, page_type="website"):
     <meta property="og:type" content="{page_type}">'''
 
 
+def read_post(post):
+    language, raw_body = extract_language(SLUG_PATTERN.sub('', read_file(post["path"])))
+    post_body = convert_markdown_to_html(raw_body)
+    description = extract_first_paragraph(post_body) or post["title"]
+    return language, post_body, description
+
+
 def render_post(post, previous_post=None, next_post=None, published_date=None, updated_date=None):
     post_navigation = '<nav class="post-nav" aria-label="Post navigation">'
 
@@ -181,8 +188,7 @@ def render_post(post, previous_post=None, next_post=None, published_date=None, u
 
     post_navigation += '</nav>'
 
-    language, raw_body = extract_language(SLUG_PATTERN.sub('', read_file(post["path"])))
-    post_body = convert_markdown_to_html(raw_body)
+    language, post_body, description = read_post(post)
     escaped_title = html.escape(post["title"])
 
     # A post that was never edited after publishing has no separate updated date to show
@@ -204,7 +210,6 @@ def render_post(post, previous_post=None, next_post=None, published_date=None, u
         "post_nav": post_navigation
     })
 
-    description = extract_first_paragraph(post_body) or post["title"]
     meta_tags = render_meta_tags(
         title=f"{post['title']} | YOONKIWOONG",
         description=description,
@@ -430,6 +435,53 @@ def generate_post_list(posts):
     write_file(PUBLIC_DIRECTORY / "post" / "index.html", list_html)
 
 
+# Atom needs a time, and the pages show only dates, so every entry is dated at midnight UTC
+def format_feed_date(date):
+    return f"{date}T00:00:00Z"
+
+
+def generate_feed(posts):
+    entries = ""
+    for post in posts:
+        _, _, description = read_post(post)
+        published_date = post["published_date"]
+        # The id is the folder, not the URL: a new title changes the URL, and a reader
+        # would then show the same post again as a new one
+        entries += f'''
+  <entry>
+    <id>tag:yoonkiwoong.github.io,{post["folder_date"]}:{post["number"]}</id>
+    <title>{html.escape(post["title"])}</title>
+    <link href="https://yoonkiwoong.github.io/{post["url"]}"/>
+    <published>{format_feed_date(published_date)}</published>
+    <updated>{format_feed_date(post["updated_date"] or published_date)}</updated>
+    <summary>{html.escape(description)}</summary>
+  </entry>'''
+
+    latest_date = max(post["updated_date"] or post["published_date"] for post in posts)
+    write_file(PUBLIC_DIRECTORY / "feed.xml", f'''<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <id>https://yoonkiwoong.github.io/</id>
+  <title>YOONKIWOONG</title>
+  <author><name>YOONKIWOONG</name></author>
+  <link href="https://yoonkiwoong.github.io/"/>
+  <link rel="self" href="https://yoonkiwoong.github.io/feed.xml"/>
+  <updated>{format_feed_date(latest_date)}</updated>{entries}
+</feed>
+''')
+
+
+def generate_sitemap(posts):
+    urls = ["", "about/", "post/"] + [post["url"] for post in posts]
+    locations = "\n".join(f"  <url><loc>https://yoonkiwoong.github.io/{url}</loc></url>" for url in urls)
+    write_file(PUBLIC_DIRECTORY / "sitemap.xml", f'''<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+{locations}
+</urlset>
+''')
+    write_file(PUBLIC_DIRECTORY / "robots.txt",
+               "User-agent: *\nAllow: /\n\nSitemap: https://yoonkiwoong.github.io/sitemap.xml\n")
+
+
 def main():
     initialize_directory(PUBLIC_DIRECTORY)
     copy_static_files()
@@ -442,6 +494,9 @@ def main():
     generate_posts(posts)
     generate_redirects(posts)
     generate_index(posts)
+
+    generate_feed(posts)
+    generate_sitemap(posts)
 
     print("Build Complete")
 
