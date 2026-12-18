@@ -60,12 +60,6 @@ def make_url_slug(text):
     return re.sub(r'[-\s]+', '-', text).strip('-')
 
 
-def add_anchor_to_heading(match):
-    tag, text = match.groups()
-    slug = make_url_slug(text)
-    return f'<{tag} id="{slug}">{text}</{tag}>'
-
-
 # Python-Markdown has no GFM strikethrough; code spans and fences keep their tildes
 STRIKETHROUGH_PATTERN = re.compile(r'~~(?=\S)(.+?)(?<=\S)~~')
 CODE_PATTERN = re.compile(r'(```.*?```|`[^`\n]*`)', re.DOTALL)
@@ -94,14 +88,20 @@ CODE_BLOCK_PATTERN = re.compile(r'<pre><code class="language-([\w+-]+)">')
 def convert_markdown_to_html(raw_text, add_anchors=True):
     # sane_lists: a switch between - and 1. starts a new list, as on GitHub; without it the two merge
     # and the items at the seam get wrapped in paragraphs, which widens their spacing
+    extensions = ['fenced_code', 'tables', 'footnotes', 'sane_lists']
+    extension_configs = {}
+    if add_anchors:
+        # toc gives each heading an id from its plain text, so inline markup no longer leaks into the id.
+        # Its own slugify would change existing anchors, so make_url_slug keeps them as they were.
+        # An empty marker keeps a literal [TOC] in a post as text instead of a table of contents.
+        extensions.append('toc')
+        extension_configs['toc'] = {'slugify': lambda text, separator: make_url_slug(text), 'marker': ''}
     converted_html = markdown.markdown(convert_strikethrough(raw_text),
-                                       extensions=['fenced_code', 'tables', 'footnotes', 'sane_lists'])
+                                       extensions=extensions, extension_configs=extension_configs)
     converted_html = CODE_BLOCK_PATTERN.sub(r'<pre data-lang="\1"><code>', converted_html)
     converted_html = convert_alerts(converted_html)
     # Markdown tables have no wrapper, so a wide one would push the whole page sideways on a phone
     converted_html = converted_html.replace('<table>', '<div class="table-scroll"><table>').replace('</table>', '</table></div>')
-    if add_anchors:
-        return re.sub(r'<(h[23])>(.*?)</\1>', add_anchor_to_heading, converted_html)
     return converted_html
 
 
@@ -174,18 +174,13 @@ def render_post(post, previous_post=None, next_post=None, published_date=None, u
             '</li>'
         )
 
-    post_data = {
-        "{title}": escaped_title,
-        "{content}": post_body,
-        "{published_date}": published_date or "",
-        "{updated_meta}": updated_meta,
-        "{post_nav}": post_navigation
-    }
-
-    post_template = read_file(TEMPLATE_DIRECTORY / "post.html")
-    post_content = post_template
-    for placeholder, value in post_data.items():
-        post_content = post_content.replace(placeholder, value)
+    post_content = render_template("post.html", {
+        "title": escaped_title,
+        "content": post_body,
+        "published_date": published_date or "",
+        "updated_meta": updated_meta,
+        "post_nav": post_navigation
+    })
 
     description = extract_first_paragraph(post_body) or post["title"]
     meta_tags = render_meta_tags(
