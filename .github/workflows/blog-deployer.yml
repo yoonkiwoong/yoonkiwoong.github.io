@@ -33,7 +33,7 @@ jobs:
       sha: ${{ steps.commit.outputs.sha }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: true
 
@@ -59,7 +59,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.sync-design.outputs.sha || github.sha }}
           submodules: true
@@ -68,7 +68,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.x'
 
@@ -81,7 +81,7 @@ jobs:
         run: python build.py
 
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: './public'
 
@@ -95,7 +95,7 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
 
   # 버전은 YYMMDD.NNN(Asia/Seoul). main 푸시마다가 아니라 deploy 성공 뒤에 태그해서,
   # 태그가 "실제로 배포된 버전"을 뜻한다.
@@ -107,7 +107,7 @@ jobs:
       contents: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.sync-design.outputs.sha || github.sha }}
           # 오늘 날짜의 기존 태그와 직전 태그 이후 커밋 목록을 읽으려면 전체 이력이 필요하다
