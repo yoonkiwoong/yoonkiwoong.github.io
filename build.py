@@ -14,7 +14,7 @@ STATIC_DIRECTORY = Path("static")
 PUBLIC_DIRECTORY = Path("public")
 # The design lives in the design submodule; the blog copies only the files a page loads
 DESIGN_DIRECTORY = Path("design")
-DESIGN_ASSETS = ["elements/design.css", "elements/design.js", "elements/fonts", "blog/blog.css"]
+DESIGN_ASSETS = ["elements/design.css", "elements/design.js", "elements/toc.js", "elements/fonts", "blog/blog.css"]
 
 MENU_ITEMS = {"About": "/about/", "Post": "/post/"}
 
