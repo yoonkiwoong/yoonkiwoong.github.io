@@ -16,6 +16,8 @@ PUBLIC_DIRECTORY = Path("public")
 DESIGN_DIRECTORY = Path("design")
 DESIGN_ASSETS = ["elements/design.css", "elements/design.js", "elements/fonts", "blog/blog.css"]
 
+MENU_ITEMS = {"About": "/about/", "Post": "/post/"}
+
 # Language declared per document as `<!-- lang: ko -->`; unmarked documents fall back to SITE_LANGUAGE
 SITE_LANGUAGE = "ko"
 LANGUAGE_PATTERN = re.compile(r'<!--\s*lang:\s*(en|ko)\s*-->\s*')
@@ -140,6 +142,14 @@ def render_template(template_name, context):
     return template
 
 
+# aria_current is "page" on the page the menu item points to, and "true" on the pages below it.
+# blog.css draws the mark from this attribute, so it needs no class of its own.
+def render_menu(current_item, aria_current):
+    return "\n                ".join(
+        f'<li><a href="{url}"' + (f' aria-current="{aria_current}"' if item == current_item else "") + f'>{item}</a></li>'
+        for item, url in MENU_ITEMS.items())
+
+
 def extract_first_paragraph(content_html):
     match = re.search(r'<p>(.*?)</p>', content_html, re.DOTALL)
     if match:
@@ -221,6 +231,7 @@ def render_post(post, previous_post=None, next_post=None, published_date=None, u
     return render_template("common.html", {
         "lang": language,
         "title": f"{escaped_title} | YOONKIWOONG",
+        "menu": render_menu("Post", "true"),
         "content": post_content,
         "meta_tags": meta_tags,
         "canonical_url": f"https://yoonkiwoong.github.io/{post['url']}"
@@ -300,6 +311,7 @@ def generate_about():
     page_html = render_template("common.html", {
         "lang": language,
         "title": "About | YOONKIWOONG",
+        "menu": render_menu("About", "page"),
         "content": content_html,
         "meta_tags": meta_tags,
         "canonical_url": "https://yoonkiwoong.github.io/about/"
@@ -428,6 +440,7 @@ def generate_post_list(posts):
     list_html = render_template("common.html", {
         "lang": SITE_LANGUAGE,
         "title": "Post | YOONKIWOONG",
+        "menu": render_menu("Post", "page"),
         "content": list_content,
         "meta_tags": meta_tags,
         "canonical_url": "https://yoonkiwoong.github.io/post/"
