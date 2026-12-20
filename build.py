@@ -22,14 +22,14 @@ DESIGN_ASSETS = ["elements/design.css", "elements/design.js", "elements/toc.js",
 MENU_ITEMS = {"About": "/about/", "Post": "/post/"}
 
 SITE_LANGUAGE = "en"
-# The folder name that holds a document in each language, and the name its language chip shows
+# The directory name that holds a document in each language, and the name its language chip shows
 LANGUAGE_NAMES = {"en": "English", "ko": "한국어"}
 
-# A post lives in content/posts/YYYY-MM-DD/<number>/<language>/. The numbered folder never changes,
+# A post lives in content/posts/YYYY-MM-DD/<number>/<language>/. The numbered directory never changes,
 # so a new title or a translation keeps the published date.
-POST_FOLDER_PATTERN = re.compile(r'(\d{4}-\d{2}-\d{2})/(\d+)')
-# Published before slugs and language folders existed; their URLs stay /post/YYYY-MM-DD/
-DATE_URL_FOLDERS = {"2025-11-16", "2025-11-17"}
+POST_DIRECTORY_PATTERN = re.compile(r'(\d{4}-\d{2}-\d{2})/(\d+)')
+# Published before slugs and language directories existed; their URLs stay /post/YYYY-MM-DD/
+DATE_URL_DIRECTORIES = {"2025-11-16", "2025-11-17"}
 # The build cannot translate, so a Korean title declares its slug on the first line: `<!-- slug: hangul-url-story -->`
 SLUG_LINE = r'<!--\s*slug:\s*([a-z0-9]+(?:-[a-z0-9]+)*)\s*-->'
 SLUG_PATTERN = re.compile(r'\A' + SLUG_LINE + r'\s*')
@@ -67,13 +67,13 @@ def copy_static_files():
             shutil.copy(source, target)
 
 
-# How every PNG and JPEG file starts. The name cannot tell: .jpeg and .JPG are photos too.
+# How every PNG and JPEG file starts. The name cannot tell: .jpeg and .JPG are images too.
 PNG_START = b'\x89PNG'
 JPEG_START = b'\xff\xd8'
 
 
-# Both language versions share the images one level above the language folders
-def copy_assets(source_directory, target_directory):
+# All translations share the images one level above the language directories
+def copy_images(source_directory, target_directory):
     for file in source_directory.iterdir():
         if file.is_file() and file.read_bytes().startswith((PNG_START, JPEG_START)):
             shutil.copy(file, target_directory)
@@ -97,7 +97,7 @@ def convert_strikethrough(raw_text):
 
 
 # GFM alerts stay blockquotes and only gain the callout color (rules/DESIGN.md, Callout)
-ALERT_CLASSES = {"NOTE": "info", "TIP": "info", "IMPORTANT": "warn", "WARNING": "warn", "CAUTION": "fail"}
+ALERT_CLASSES = {"NOTE": "info", "TIP": "info", "IMPORTANT": "warning", "WARNING": "warning", "CAUTION": "fail"}
 ALERT_PATTERN = re.compile(r'<blockquote>\s*<p>\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*')
 
 
@@ -196,8 +196,8 @@ def convert_markdown_to_html(raw_text, image_directory, add_anchors=True):
     return converted_html
 
 
-# Another language adds its folder name to the URL even when it is the only version.
-# Adding an English version later then does not change a URL that was already shared.
+# Another language adds its directory name to the URL even when it is the only translation.
+# Adding an English translation later then does not change a URL that was already shared.
 def make_language_url(url, language):
     return url if language == SITE_LANGUAGE else f"{url}{language}/"
 
@@ -207,8 +207,8 @@ def make_title_slug(title):
     return slug if slug.isascii() else ""
 
 
-# All versions of a post share one slug. A declared slug comes before a title,
-# so an English version added later does not change the slug of a Korean post.
+# All translations of a post share one slug. A declared slug comes before a title,
+# so an English translation added later does not change the slug of a Korean post.
 def extract_slug(post_files):
     declared_slugs = [match.group(1) for post_file in post_files if (match := SLUG_PATTERN.match(read_file(post_file)))]
     title_slugs = [make_title_slug(post_file.stem) for post_file in post_files]
@@ -230,7 +230,7 @@ def render_menu(current_item, aria_current):
         for item, url in MENU_ITEMS.items())
 
 
-# urls holds the URL of each language version of one page
+# urls holds the URL of each translation of one page
 def render_language_chip(language, urls):
     return "".join(
         f'\n            <a class="chip" href="/{url}" lang="{other_language}">{LANGUAGE_NAMES[other_language]}</a>'
@@ -245,8 +245,8 @@ def render_language_links(urls):
         for language, url in [*urls.items(), ("x-default", urls[SITE_LANGUAGE])])
 
 
-def extract_first_paragraph(content_html):
-    match = re.search(r'<p>(.*?)</p>', content_html, re.DOTALL)
+def extract_first_paragraph(content):
+    match = re.search(r'<p>(.*?)</p>', content, re.DOTALL)
     if match:
         text = re.sub(r'<[^>]+>', '', match.group(1))
         # Decode entities so the result is plain text, escaped again at the output boundary
@@ -267,43 +267,43 @@ def render_meta_tags(title, description, image_url, url, page_type="website"):
     <meta property="og:type" content="{page_type}">'''
 
 
-def read_version(version):
-    post_body = convert_markdown_to_html(SLUG_PATTERN.sub('', read_file(version["path"])), version["path"].parent.parent)
-    description = extract_first_paragraph(post_body) or version["title"]
-    return post_body, description
+def read_translation(translation):
+    content = convert_markdown_to_html(SLUG_PATTERN.sub('', read_file(translation["path"])), translation["path"].parent.parent)
+    description = extract_first_paragraph(content) or translation["title"]
+    return content, description
 
 
-# The version in the given language, or the only one there is
-def get_version(post, language=SITE_LANGUAGE):
-    return post["versions"].get(language) or next(iter(post["versions"].values()))
+# The translation in the given language, or the only one there is
+def get_translation(post, language=SITE_LANGUAGE):
+    return post["translations"].get(language) or next(iter(post["translations"].values()))
 
 
 def render_post(post, language, previous_post=None, next_post=None):
-    version = post["versions"][language]
-    published_date, updated_date = post["published_date"], version["updated_date"]
-    urls = {version_language: version["url"] for version_language, version in post["versions"].items()}
+    translation = post["translations"][language]
+    published_date, updated_date = post["published_date"], translation["updated_date"]
+    urls = {translation_language: translation["url"] for translation_language, translation in post["translations"].items()}
     post_navigation = '<nav class="post-nav" aria-label="Post navigation">'
 
     if previous_post:
-        previous_version = get_version(previous_post, language)
+        previous_translation = get_translation(previous_post, language)
         post_navigation += (
-            f'<a class="post-nav-prev" href="/{previous_version["url"]}" rel="prev">'
+            f'<a class="post-nav-prev" href="/{previous_translation["url"]}" rel="prev">'
             f'<span class="post-nav-label">← Previous</span>'
-            f'<span class="post-nav-title">{html.escape(previous_version["title"])}</span></a>'
+            f'<span class="post-nav-title">{html.escape(previous_translation["title"])}</span></a>'
         )
 
     if next_post:
-        next_version = get_version(next_post, language)
+        next_translation = get_translation(next_post, language)
         post_navigation += (
-            f'<a class="post-nav-next" href="/{next_version["url"]}" rel="next">'
+            f'<a class="post-nav-next" href="/{next_translation["url"]}" rel="next">'
             f'<span class="post-nav-label">Next →</span>'
-            f'<span class="post-nav-title">{html.escape(next_version["title"])}</span></a>'
+            f'<span class="post-nav-title">{html.escape(next_translation["title"])}</span></a>'
         )
 
     post_navigation += '</nav>'
 
-    post_body, description = read_version(version)
-    escaped_title = html.escape(version["title"])
+    content, description = read_translation(translation)
+    escaped_title = html.escape(translation["title"])
 
     # A post that was never edited after publishing has no separate updated date to show
     updated_meta = ""
@@ -318,17 +318,17 @@ def render_post(post, language, previous_post=None, next_post=None):
 
     post_content = render_template("post.html", {
         "title": escaped_title,
-        "content": post_body,
+        "content": content,
         "published_date": published_date,
         "updated_meta": updated_meta,
         "post_nav": post_navigation
     })
 
     meta_tags = render_meta_tags(
-        title=f"{version['title']} | YOONKIWOONG",
+        title=f"{translation['title']} | YOONKIWOONG",
         description=description,
         image_url="https://yoonkiwoong.github.io/static/og-image.jpg",
-        url=f"https://yoonkiwoong.github.io/{version['url']}",
+        url=f"https://yoonkiwoong.github.io/{translation['url']}",
         page_type="article"
     )
 
@@ -340,7 +340,7 @@ def render_post(post, language, previous_post=None, next_post=None):
         "language_links": render_language_links(urls),
         "content": post_content,
         "meta_tags": meta_tags,
-        "canonical_url": f"https://yoonkiwoong.github.io/{version['url']}"
+        "canonical_url": f"https://yoonkiwoong.github.io/{translation['url']}"
     })
 
 
@@ -362,12 +362,12 @@ def get_published_date(post_directory):
         return None
 
 
-# Scoped to the directories, so edits to a post's assets (e.g. replacing an image) also count as updates.
-# The glob stops at the numbered folder's own files, so a translation does not mark the other version as updated.
-def get_updated_date(post_directory, version_directory):
+# Scoped to the directories, so a new image in a post also counts as an update.
+# The glob stops at the numbered directory's own files, so a change to one translation does not mark the others as updated.
+def get_updated_date(post_directory, translation_directory):
     try:
         updated_result = subprocess.run(
-            ['git', 'log', '-1', '--format=%aI', '--', str(version_directory), f":(glob){post_directory}/*"],
+            ['git', 'log', '-1', '--format=%aI', '--', str(translation_directory), f":(glob){post_directory}/*"],
             capture_output=True,
             text=True,
             check=True
@@ -392,7 +392,7 @@ def get_old_slugs(post_directory, current_slug):
 
 
 def get_post_order(post):
-    return post["published_date"], post["folder_date"], post["number"]
+    return post["published_date"], post["directory_date"], post["number"]
 
 
 def get_post_year(post):
@@ -405,8 +405,8 @@ def generate_about():
     urls = {language: make_language_url("about/", language) for language, about_file in about_files.items() if about_file.exists()}
 
     for language, url in urls.items():
-        content_html = convert_markdown_to_html(read_file(about_files[language]), about_directory, add_anchors=False)
-        description = extract_first_paragraph(content_html) or "About YOONKIWOONG"
+        content = convert_markdown_to_html(read_file(about_files[language]), about_directory, add_anchors=False)
+        description = extract_first_paragraph(content) or "About YOONKIWOONG"
 
         meta_tags = render_meta_tags(
             title="About | YOONKIWOONG",
@@ -421,56 +421,56 @@ def generate_about():
             "menu": render_menu("About", "page" if language == SITE_LANGUAGE else "true"),
             "language_chip": render_language_chip(language, urls),
             "language_links": render_language_links(urls),
-            "content": content_html,
+            "content": content,
             "meta_tags": meta_tags,
             "canonical_url": f"https://yoonkiwoong.github.io/{url}"
         })
 
         write_file(PUBLIC_DIRECTORY / url / "index.html", page_html)
-        copy_assets(about_directory, PUBLIC_DIRECTORY / url)
+        copy_images(about_directory, PUBLIC_DIRECTORY / url)
 
     return list(urls.values())
 
 
-# The Markdown files of each post, as {post folder: {language: file}}
+# The Markdown files of each post, as {post directory: {language: file}}
 def find_post_files():
-    files_by_folder = {}
+    files_by_directory = {}
     for post_file in sorted(POSTS_DIRECTORY.rglob("*.md")):
         post_directory, language = post_file.parent.parent, post_file.parent.name
-        if post_file.parent.relative_to(POSTS_DIRECTORY).as_posix() in DATE_URL_FOLDERS:
+        if post_file.parent.relative_to(POSTS_DIRECTORY).as_posix() in DATE_URL_DIRECTORIES:
             post_directory, language = post_file.parent, SITE_LANGUAGE
-        elif language not in LANGUAGE_NAMES or not POST_FOLDER_PATTERN.fullmatch(post_directory.relative_to(POSTS_DIRECTORY).as_posix()):
+        elif language not in LANGUAGE_NAMES or not POST_DIRECTORY_PATTERN.fullmatch(post_directory.relative_to(POSTS_DIRECTORY).as_posix()):
             raise SystemExit(f"{post_file} has no URL. Put it in content/posts/YYYY-MM-DD/<number>/<language>/, "
                              f"where the language is one of: {', '.join(LANGUAGE_NAMES)}.")
 
-        post_files = files_by_folder.setdefault(post_directory, {})
-        # Two files in one language folder would silently replace each other. Stop the build instead.
+        post_files = files_by_directory.setdefault(post_directory, {})
+        # Two files in one language directory would silently replace each other. Stop the build instead.
         if language in post_files:
             raise SystemExit(f"Two posts share {post_file.parent}: {post_files[language]} and {post_file}")
         post_files[language] = post_file
-    return files_by_folder
+    return files_by_directory
 
 
 def collect_posts():
     posts = []
     directory_by_url = {}
     for post_directory, post_files in find_post_files().items():
-        folder = post_directory.relative_to(POSTS_DIRECTORY).as_posix()
+        directory = post_directory.relative_to(POSTS_DIRECTORY).as_posix()
         # In the order of LANGUAGE_NAMES, so that an English title comes first as the slug
         post_files = {language: post_files[language] for language in LANGUAGE_NAMES if language in post_files}
 
-        if folder in DATE_URL_FOLDERS:
-            folder_date, number, old_slugs = folder, 0, []
-            post_url = f"post/{folder}/"
+        if directory in DATE_URL_DIRECTORIES:
+            directory_date, number, old_slugs = directory, 0, []
+            post_url = f"post/{directory}/"
         else:
             slug = extract_slug(post_files.values())
             if not slug:
                 raise SystemExit(f"{post_directory} has no URL. When the title is not in English, "
                                  "write <!-- slug: english-words --> on the first line.")
-            folder_match = POST_FOLDER_PATTERN.fullmatch(folder)
-            folder_date, number = folder_match.group(1), int(folder_match.group(2))
+            directory_match = POST_DIRECTORY_PATTERN.fullmatch(directory)
+            directory_date, number = directory_match.group(1), int(directory_match.group(2))
             old_slugs = get_old_slugs(post_directory, slug)
-            post_url = f"post/{folder_date}/{slug}/"
+            post_url = f"post/{directory_date}/{slug}/"
 
         # Two posts with one URL would silently replace each other. Stop the build instead.
         if post_url in directory_by_url:
@@ -478,13 +478,13 @@ def collect_posts():
         directory_by_url[post_url] = post_directory
 
         posts.append({
-            "folder_date": folder_date,
+            "directory_date": directory_date,
             "number": number,
-            # Posts without git history (new posts before their first commit) fall back to the folder date
-            "published_date": get_published_date(post_directory) or folder_date,
-            "old_urls": [f"post/{folder_date}/{old_slug}/" for old_slug in old_slugs],
+            # Posts without git history (new posts before their first commit) fall back to the directory date
+            "published_date": get_published_date(post_directory) or directory_date,
+            "old_urls": [f"post/{directory_date}/{old_slug}/" for old_slug in old_slugs],
             "directory": post_directory,
-            "versions": {
+            "translations": {
                 language: {
                     "title": post_file.stem,
                     "updated_date": get_updated_date(post_directory, post_file.parent),
@@ -501,10 +501,10 @@ def generate_posts(posts):
         next_post = posts[index - 1] if index > 0 else None
         previous_post = posts[index + 1] if index < len(posts) - 1 else None
 
-        for language, version in post["versions"].items():
-            page_directory = PUBLIC_DIRECTORY / version["url"]
+        for language, translation in post["translations"].items():
+            page_directory = PUBLIC_DIRECTORY / translation["url"]
             write_file(page_directory / "index.html", render_post(post, language, previous_post, next_post))
-            copy_assets(post["directory"], page_directory)
+            copy_images(post["directory"], page_directory)
 
 
 # GitHub Pages has no redirect rules, so an old URL gets a page that forwards to the new one.
@@ -529,21 +529,21 @@ def generate_redirects(posts):
     write_redirect("archive/", "post/", "Post")
     for post in posts:
         for old_url in post["old_urls"]:
-            for language, version in post["versions"].items():
-                write_redirect(make_language_url(old_url, language), version["url"], version["title"])
+            for language, translation in post["translations"].items():
+                write_redirect(make_language_url(old_url, language), translation["url"], translation["title"])
 
 
-def generate_index(posts):
+def generate_homepage(posts):
     if not posts:
         return
 
     latest_post = posts[0]
     previous_post = posts[1] if len(posts) > 1 else None
-    language = SITE_LANGUAGE if SITE_LANGUAGE in latest_post["versions"] else next(iter(latest_post["versions"]))
+    language = SITE_LANGUAGE if SITE_LANGUAGE in latest_post["translations"] else next(iter(latest_post["translations"]))
 
     write_file(PUBLIC_DIRECTORY / "index.html", render_post(latest_post, language, previous_post))
 
-    copy_assets(latest_post["directory"], PUBLIC_DIRECTORY)
+    copy_images(latest_post["directory"], PUBLIC_DIRECTORY)
 
 
 def generate_post_list(posts):
@@ -552,8 +552,8 @@ def generate_post_list(posts):
     for year, group in groupby(posts, key=get_post_year):
         list_content += f"<h2>{year}</h2><ul>"
         for post in group:
-            version = get_version(post)
-            list_content += f'<li><a href="/{version["url"]}">{html.escape(version["title"])}</a> | <small>{post["published_date"]}</small></li>'
+            translation = get_translation(post)
+            list_content += f'<li><a href="/{translation["url"]}">{html.escape(translation["title"])}</a> | <small>{post["published_date"]}</small></li>'
         list_content += "</ul>"
 
     meta_tags = render_meta_tags(
@@ -584,22 +584,22 @@ def format_feed_date(date):
 def generate_feed(posts):
     entries = ""
     for post in posts:
-        version = get_version(post)
-        _, description = read_version(version)
+        translation = get_translation(post)
+        _, description = read_translation(translation)
         published_date = post["published_date"]
-        # The id is the folder, not the URL: a new title changes the URL, and a reader
+        # The id is the directory, not the URL: a new title changes the URL, and a reader
         # would then show the same post again as a new one
         entries += f'''
   <entry>
-    <id>tag:yoonkiwoong.github.io,{post["folder_date"]}:{post["number"]}</id>
-    <title>{html.escape(version["title"])}</title>
-    <link href="https://yoonkiwoong.github.io/{version["url"]}"/>
+    <id>tag:yoonkiwoong.github.io,{post["directory_date"]}:{post["number"]}</id>
+    <title>{html.escape(translation["title"])}</title>
+    <link href="https://yoonkiwoong.github.io/{translation["url"]}"/>
     <published>{format_feed_date(published_date)}</published>
-    <updated>{format_feed_date(version["updated_date"] or published_date)}</updated>
+    <updated>{format_feed_date(translation["updated_date"] or published_date)}</updated>
     <summary>{html.escape(description)}</summary>
   </entry>'''
 
-    latest_date = max(get_version(post)["updated_date"] or post["published_date"] for post in posts)
+    latest_date = max(get_translation(post)["updated_date"] or post["published_date"] for post in posts)
     write_file(PUBLIC_DIRECTORY / "feed.xml", f'''<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
   <id>https://yoonkiwoong.github.io/</id>
@@ -613,7 +613,7 @@ def generate_feed(posts):
 
 
 def generate_sitemap(about_urls, posts):
-    urls = ["", *about_urls, "post/"] + [version["url"] for post in posts for version in post["versions"].values()]
+    urls = ["", *about_urls, "post/"] + [translation["url"] for post in posts for translation in post["translations"].values()]
     locations = "\n".join(f"  <url><loc>https://yoonkiwoong.github.io/{url}</loc></url>" for url in urls)
     write_file(PUBLIC_DIRECTORY / "sitemap.xml", f'''<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
@@ -635,7 +635,7 @@ def main():
 
     generate_posts(posts)
     generate_redirects(posts)
-    generate_index(posts)
+    generate_homepage(posts)
 
     generate_feed(posts)
     generate_sitemap(about_urls, posts)
