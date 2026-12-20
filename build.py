@@ -278,6 +278,12 @@ def get_translation(post, language=SITE_LANGUAGE):
     return post["translations"].get(language) or next(iter(post["translations"].values()))
 
 
+# The word next to the icon says the same thing, so screen readers skip the icon
+def read_icon(name):
+    icon = read_file(DESIGN_DIRECTORY / "elements/icons" / f"{name}.svg")
+    return icon.replace('<svg ', '<svg aria-hidden="true" ', 1)
+
+
 def render_post(post, language, previous_post=None, next_post=None):
     translation = post["translations"][language]
     published_date, updated_date = post["published_date"], translation["updated_date"]
@@ -310,7 +316,7 @@ def render_post(post, language, previous_post=None, next_post=None):
     if updated_date and updated_date != published_date:
         updated_meta = (
             '<li>'
-            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3"/><path d="M18 3v4h-4M6 21v-4h4"/></svg>'
+            f'{read_icon("reload-outline")}'
             '<span>Updated</span>'
             f'<time datetime="{updated_date}">{updated_date}</time>'
             '</li>'
@@ -319,6 +325,7 @@ def render_post(post, language, previous_post=None, next_post=None):
     post_content = render_template("post.html", {
         "title": escaped_title,
         "content": content,
+        "published_icon": read_icon("time-outline"),
         "published_date": published_date,
         "updated_meta": updated_meta,
         "post_nav": post_navigation
