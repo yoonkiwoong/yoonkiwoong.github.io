@@ -18,13 +18,14 @@ DESIGN_ASSETS = ["elements/design.css", "elements/design.js", "elements/toc.js",
 
 MENU_ITEMS = {"About": "/about/", "Post": "/post/"}
 
-# Language declared per document as `<!-- lang: ko -->`; unmarked documents fall back to SITE_LANGUAGE
-SITE_LANGUAGE = "ko"
-LANGUAGE_PATTERN = re.compile(r'<!--\s*lang:\s*(en|ko)\s*-->\s*')
+SITE_LANGUAGE = "en"
+# The folder name that holds a document in each language, and the name its language chip shows
+LANGUAGE_NAMES = {"en": "English", "ko": "한국어"}
 
-# A post lives in content/posts/YYYY-MM-DD/<number>/. The folder never changes, so a new title keeps the git dates.
+# A post lives in content/posts/YYYY-MM-DD/<number>/<language>/. The numbered folder never changes,
+# so a new title or a translation keeps the published date.
 POST_FOLDER_PATTERN = re.compile(r'(\d{4}-\d{2}-\d{2})/(\d+)')
-# Published before slugs existed; their URLs stay /post/YYYY-MM-DD/
+# Published before slugs and language folders existed; their URLs stay /post/YYYY-MM-DD/
 DATE_URL_FOLDERS = {"2025-11-16", "2025-11-17"}
 # The build cannot translate, so a Korean title declares its slug on the first line: `<!-- slug: hangul-url-story -->`
 SLUG_LINE = r'<!--\s*slug:\s*([a-z0-9]+(?:-[a-z0-9]+)*)\s*-->'
@@ -63,6 +64,7 @@ def copy_static_files():
             shutil.copy(source, target)
 
 
+# Both language versions share the images one level above the language folders
 def copy_assets(source_directory, target_directory):
     for image_file in source_directory.glob("*.[jp][pn]g"):
         shutil.copy(image_file, target_directory)
@@ -99,6 +101,10 @@ def convert_alerts(converted_html):
 CODE_BLOCK_PATTERN = re.compile(r'<pre><code class="language-([\w+-]+)">')
 
 
+# In the repository an image is one level above the document, and on the site it is next to the page
+PARENT_IMAGE_PATTERN = re.compile(r'(<img\b[^>]*?\ssrc=")\.\./')
+
+
 def convert_markdown_to_html(raw_text, add_anchors=True):
     # sane_lists: a switch between - and 1. starts a new list, as on GitHub; without it the two merge
     # and the items at the seam get wrapped in paragraphs, which widens their spacing
@@ -114,15 +120,16 @@ def convert_markdown_to_html(raw_text, add_anchors=True):
                                        extensions=extensions, extension_configs=extension_configs)
     converted_html = CODE_BLOCK_PATTERN.sub(r'<pre data-lang="\1"><code>', converted_html)
     converted_html = convert_alerts(converted_html)
+    converted_html = PARENT_IMAGE_PATTERN.sub(r'\1', converted_html)
     # Markdown tables have no wrapper, so a wide one would push the whole page sideways on a phone
     converted_html = converted_html.replace('<table>', '<div class="table-scroll"><table>').replace('</table>', '</table></div>')
     return converted_html
 
 
-def extract_language(raw_text):
-    match = LANGUAGE_PATTERN.search(raw_text)
-    language = match.group(1) if match else SITE_LANGUAGE
-    return language, LANGUAGE_PATTERN.sub('', raw_text, count=1)
+# Another language adds its folder name to the URL even when it is the only version.
+# Adding an English version later then does not change a URL that was already shared.
+def make_language_url(url, language):
+    return url if language == SITE_LANGUAGE else f"{url}{language}/"
 
 
 def make_title_slug(title):
@@ -130,9 +137,12 @@ def make_title_slug(title):
     return slug if slug.isascii() else ""
 
 
-def extract_slug(title, raw_text):
-    match = SLUG_PATTERN.match(raw_text)
-    return match.group(1) if match else make_title_slug(title)
+# All versions of a post share one slug. A declared slug comes before a title,
+# so an English version added later does not change the slug of a Korean post.
+def extract_slug(post_files):
+    declared_slugs = [match.group(1) for post_file in post_files if (match := SLUG_PATTERN.match(read_file(post_file)))]
+    title_slugs = [make_title_slug(post_file.stem) for post_file in post_files]
+    return next(filter(None, declared_slugs + title_slugs), "")
 
 
 def render_template(template_name, context):
@@ -148,6 +158,21 @@ def render_menu(current_item, aria_current):
     return "\n                ".join(
         f'<li><a href="{url}"' + (f' aria-current="{aria_current}"' if item == current_item else "") + f'>{item}</a></li>'
         for item, url in MENU_ITEMS.items())
+
+
+# urls holds the URL of each language version of one page
+def render_language_chip(language, urls):
+    return "".join(
+        f'\n            <a class="chip" href="/{url}" lang="{other_language}">{LANGUAGE_NAMES[other_language]}</a>'
+        for other_language, url in urls.items() if other_language != language)
+
+
+def render_language_links(urls):
+    if len(urls) < 2:
+        return ""
+    return "".join(
+        f'\n    <link rel="alternate" hreflang="{language}" href="https://yoonkiwoong.github.io/{url}">'
+        for language, url in [*urls.items(), ("x-default", urls[SITE_LANGUAGE])])
 
 
 def extract_first_paragraph(content_html):
@@ -172,34 +197,43 @@ def render_meta_tags(title, description, image_url, url, page_type="website"):
     <meta property="og:type" content="{page_type}">'''
 
 
-def read_post(post):
-    language, raw_body = extract_language(SLUG_PATTERN.sub('', read_file(post["path"])))
-    post_body = convert_markdown_to_html(raw_body)
-    description = extract_first_paragraph(post_body) or post["title"]
-    return language, post_body, description
+def read_version(version):
+    post_body = convert_markdown_to_html(SLUG_PATTERN.sub('', read_file(version["path"])))
+    description = extract_first_paragraph(post_body) or version["title"]
+    return post_body, description
 
 
-def render_post(post, previous_post=None, next_post=None, published_date=None, updated_date=None):
+# The version in the given language, or the only one there is
+def get_version(post, language=SITE_LANGUAGE):
+    return post["versions"].get(language) or next(iter(post["versions"].values()))
+
+
+def render_post(post, language, previous_post=None, next_post=None):
+    version = post["versions"][language]
+    published_date, updated_date = post["published_date"], version["updated_date"]
+    urls = {version_language: version["url"] for version_language, version in post["versions"].items()}
     post_navigation = '<nav class="post-nav" aria-label="Post navigation">'
 
     if previous_post:
+        previous_version = get_version(previous_post, language)
         post_navigation += (
-            f'<a class="post-nav-prev" href="/{previous_post["url"]}" rel="prev">'
+            f'<a class="post-nav-prev" href="/{previous_version["url"]}" rel="prev">'
             f'<span class="post-nav-label">← Previous</span>'
-            f'<span class="post-nav-title">{html.escape(previous_post["title"])}</span></a>'
+            f'<span class="post-nav-title">{html.escape(previous_version["title"])}</span></a>'
         )
 
     if next_post:
+        next_version = get_version(next_post, language)
         post_navigation += (
-            f'<a class="post-nav-next" href="/{next_post["url"]}" rel="next">'
+            f'<a class="post-nav-next" href="/{next_version["url"]}" rel="next">'
             f'<span class="post-nav-label">Next →</span>'
-            f'<span class="post-nav-title">{html.escape(next_post["title"])}</span></a>'
+            f'<span class="post-nav-title">{html.escape(next_version["title"])}</span></a>'
         )
 
     post_navigation += '</nav>'
 
-    language, post_body, description = read_post(post)
-    escaped_title = html.escape(post["title"])
+    post_body, description = read_version(version)
+    escaped_title = html.escape(version["title"])
 
     # A post that was never edited after publishing has no separate updated date to show
     updated_meta = ""
@@ -215,16 +249,16 @@ def render_post(post, previous_post=None, next_post=None, published_date=None, u
     post_content = render_template("post.html", {
         "title": escaped_title,
         "content": post_body,
-        "published_date": published_date or "",
+        "published_date": published_date,
         "updated_meta": updated_meta,
         "post_nav": post_navigation
     })
 
     meta_tags = render_meta_tags(
-        title=f"{post['title']} | YOONKIWOONG",
+        title=f"{version['title']} | YOONKIWOONG",
         description=description,
         image_url="https://yoonkiwoong.github.io/static/og-image.jpg",
-        url=f"https://yoonkiwoong.github.io/{post['url']}",
+        url=f"https://yoonkiwoong.github.io/{version['url']}",
         page_type="article"
     )
 
@@ -232,9 +266,11 @@ def render_post(post, previous_post=None, next_post=None, published_date=None, u
         "lang": language,
         "title": f"{escaped_title} | YOONKIWOONG",
         "menu": render_menu("Post", "true"),
+        "language_chip": render_language_chip(language, urls),
+        "language_links": render_language_links(urls),
         "content": post_content,
         "meta_tags": meta_tags,
-        "canonical_url": f"https://yoonkiwoong.github.io/{post['url']}"
+        "canonical_url": f"https://yoonkiwoong.github.io/{version['url']}"
     })
 
 
@@ -256,11 +292,12 @@ def get_published_date(post_directory):
         return None
 
 
-# Directory-scoped so edits to a post's assets (e.g. replacing an image) also count as updates
-def get_updated_date(post_directory):
+# Scoped to the directories, so edits to a post's assets (e.g. replacing an image) also count as updates.
+# The glob stops at the numbered folder's own files, so a translation does not mark the other version as updated.
+def get_updated_date(post_directory, version_directory):
     try:
         updated_result = subprocess.run(
-            ['git', 'log', '-1', '--format=%aI', '--', str(post_directory)],
+            ['git', 'log', '-1', '--format=%aI', '--', str(version_directory), f":(glob){post_directory}/*"],
             capture_output=True,
             text=True,
             check=True
@@ -293,75 +330,98 @@ def get_post_year(post):
 
 
 def generate_about():
-    about_file = CONTENT_DIRECTORY / "about" / "about.md"
-    if not about_file.exists():
-        return
+    about_directory = CONTENT_DIRECTORY / "about"
+    about_files = {language: about_directory / language / "about.md" for language in LANGUAGE_NAMES}
+    urls = {language: make_language_url("about/", language) for language, about_file in about_files.items() if about_file.exists()}
 
-    language, raw_body = extract_language(read_file(about_file))
-    content_html = convert_markdown_to_html(raw_body, add_anchors=False)
-    description = extract_first_paragraph(content_html) or "About YOONKIWOONG"
+    for language, url in urls.items():
+        content_html = convert_markdown_to_html(read_file(about_files[language]), add_anchors=False)
+        description = extract_first_paragraph(content_html) or "About YOONKIWOONG"
 
-    meta_tags = render_meta_tags(
-        title="About | YOONKIWOONG",
-        description=description,
-        image_url="https://yoonkiwoong.github.io/static/og-image.jpg",
-        url="https://yoonkiwoong.github.io/about/"
-    )
+        meta_tags = render_meta_tags(
+            title="About | YOONKIWOONG",
+            description=description,
+            image_url="https://yoonkiwoong.github.io/static/og-image.jpg",
+            url=f"https://yoonkiwoong.github.io/{url}"
+        )
 
-    page_html = render_template("common.html", {
-        "lang": language,
-        "title": "About | YOONKIWOONG",
-        "menu": render_menu("About", "page"),
-        "content": content_html,
-        "meta_tags": meta_tags,
-        "canonical_url": "https://yoonkiwoong.github.io/about/"
-    })
+        page_html = render_template("common.html", {
+            "lang": language,
+            "title": "About | YOONKIWOONG",
+            "menu": render_menu("About", "page" if language == SITE_LANGUAGE else "true"),
+            "language_chip": render_language_chip(language, urls),
+            "language_links": render_language_links(urls),
+            "content": content_html,
+            "meta_tags": meta_tags,
+            "canonical_url": f"https://yoonkiwoong.github.io/{url}"
+        })
 
-    output_directory = PUBLIC_DIRECTORY / "about"
-    output_directory.mkdir(parents=True, exist_ok=True)
-    copy_assets(about_file.parent, output_directory)
-    write_file(output_directory / "index.html", page_html)
+        write_file(PUBLIC_DIRECTORY / url / "index.html", page_html)
+        copy_assets(about_directory, PUBLIC_DIRECTORY / url)
+
+    return list(urls.values())
+
+
+# The Markdown files of each post, as {post folder: {language: file}}
+def find_post_files():
+    files_by_folder = {}
+    for post_file in sorted(POSTS_DIRECTORY.rglob("*.md")):
+        post_directory, language = post_file.parent.parent, post_file.parent.name
+        if post_file.parent.relative_to(POSTS_DIRECTORY).as_posix() in DATE_URL_FOLDERS:
+            post_directory, language = post_file.parent, SITE_LANGUAGE
+        elif language not in LANGUAGE_NAMES or not POST_FOLDER_PATTERN.fullmatch(post_directory.relative_to(POSTS_DIRECTORY).as_posix()):
+            raise SystemExit(f"{post_file} has no URL. Put it in content/posts/YYYY-MM-DD/<number>/<language>/, "
+                             f"where the language is one of: {', '.join(LANGUAGE_NAMES)}.")
+
+        post_files = files_by_folder.setdefault(post_directory, {})
+        # Two files in one language folder would silently replace each other. Stop the build instead.
+        if language in post_files:
+            raise SystemExit(f"Two posts share {post_file.parent}: {post_files[language]} and {post_file}")
+        post_files[language] = post_file
+    return files_by_folder
 
 
 def collect_posts():
     posts = []
-    post_file_by_place = {}
-    for post_file in POSTS_DIRECTORY.rglob("*.md"):
-        post_directory = post_file.parent
+    directory_by_url = {}
+    for post_directory, post_files in find_post_files().items():
         folder = post_directory.relative_to(POSTS_DIRECTORY).as_posix()
+        # In the order of LANGUAGE_NAMES, so that an English title comes first as the slug
+        post_files = {language: post_files[language] for language in LANGUAGE_NAMES if language in post_files}
 
         if folder in DATE_URL_FOLDERS:
             folder_date, number, old_slugs = folder, 0, []
             post_url = f"post/{folder}/"
         else:
+            slug = extract_slug(post_files.values())
+            if not slug:
+                raise SystemExit(f"{post_directory} has no URL. When the title is not in English, "
+                                 "write <!-- slug: english-words --> on the first line.")
             folder_match = POST_FOLDER_PATTERN.fullmatch(folder)
-            slug = extract_slug(post_file.stem, read_file(post_file))
-            if not folder_match or not slug:
-                raise SystemExit(
-                    f"{post_file} has no URL. Put it in content/posts/YYYY-MM-DD/<number>/, "
-                    "and when the title is not in English, write <!-- slug: english-words --> on the first line."
-                )
             folder_date, number = folder_match.group(1), int(folder_match.group(2))
             old_slugs = get_old_slugs(post_directory, slug)
             post_url = f"post/{folder_date}/{slug}/"
 
-        # Two posts with one URL would silently replace each other, and two in one folder would mix
-        # their dates and old slugs, which are read per folder. Stop the build instead.
-        for place in (str(post_directory), f"/{post_url}"):
-            if place in post_file_by_place:
-                raise SystemExit(f"Two posts share {place}: {post_file_by_place[place]} and {post_file}")
-            post_file_by_place[place] = post_file
+        # Two posts with one URL would silently replace each other. Stop the build instead.
+        if post_url in directory_by_url:
+            raise SystemExit(f"Two posts share /{post_url}: {directory_by_url[post_url]} and {post_directory}")
+        directory_by_url[post_url] = post_directory
 
         posts.append({
-            "title": post_file.stem,
             "folder_date": folder_date,
             "number": number,
             # Posts without git history (new posts before their first commit) fall back to the folder date
             "published_date": get_published_date(post_directory) or folder_date,
-            "updated_date": get_updated_date(post_directory),
-            "url": post_url,
             "old_urls": [f"post/{folder_date}/{old_slug}/" for old_slug in old_slugs],
-            "path": post_file
+            "directory": post_directory,
+            "versions": {
+                language: {
+                    "title": post_file.stem,
+                    "updated_date": get_updated_date(post_directory, post_file.parent),
+                    "url": make_language_url(post_url, language),
+                    "path": post_file
+                } for language, post_file in post_files.items()
+            }
         })
     return sorted(posts, key=get_post_order, reverse=True)
 
@@ -371,13 +431,10 @@ def generate_posts(posts):
         next_post = posts[index - 1] if index > 0 else None
         previous_post = posts[index + 1] if index < len(posts) - 1 else None
 
-        post_html = render_post(post, previous_post, next_post, 
-                                post["published_date"], post["updated_date"])
-
-        post_directory = PUBLIC_DIRECTORY / post["url"]
-        write_file(post_directory / "index.html", post_html)
-
-        copy_assets(post["path"].parent, post_directory)
+        for language, version in post["versions"].items():
+            page_directory = PUBLIC_DIRECTORY / version["url"]
+            write_file(page_directory / "index.html", render_post(post, language, previous_post, next_post))
+            copy_assets(post["directory"], page_directory)
 
 
 # GitHub Pages has no redirect rules, so an old URL gets a page that forwards to the new one.
@@ -402,7 +459,8 @@ def generate_redirects(posts):
     write_redirect("archive/", "post/", "Post")
     for post in posts:
         for old_url in post["old_urls"]:
-            write_redirect(old_url, post["url"], post["title"])
+            for language, version in post["versions"].items():
+                write_redirect(make_language_url(old_url, language), version["url"], version["title"])
 
 
 def generate_index(posts):
@@ -411,14 +469,11 @@ def generate_index(posts):
 
     latest_post = posts[0]
     previous_post = posts[1] if len(posts) > 1 else None
+    language = SITE_LANGUAGE if SITE_LANGUAGE in latest_post["versions"] else next(iter(latest_post["versions"]))
 
-    index_html = render_post(latest_post, previous_post=previous_post, next_post=None,
-                             published_date=latest_post["published_date"],
-                             updated_date=latest_post["updated_date"])
+    write_file(PUBLIC_DIRECTORY / "index.html", render_post(latest_post, language, previous_post))
 
-    write_file(PUBLIC_DIRECTORY / "index.html", index_html)
-
-    copy_assets(latest_post["path"].parent, PUBLIC_DIRECTORY)
+    copy_assets(latest_post["directory"], PUBLIC_DIRECTORY)
 
 
 def generate_post_list(posts):
@@ -427,7 +482,8 @@ def generate_post_list(posts):
     for year, group in groupby(posts, key=get_post_year):
         list_content += f"<h2>{year}</h2><ul>"
         for post in group:
-            list_content += f'<li><a href="/{post["url"]}">{html.escape(post["title"])}</a> | <small>{post["published_date"]}</small></li>'
+            version = get_version(post)
+            list_content += f'<li><a href="/{version["url"]}">{html.escape(version["title"])}</a> | <small>{post["published_date"]}</small></li>'
         list_content += "</ul>"
 
     meta_tags = render_meta_tags(
@@ -441,6 +497,8 @@ def generate_post_list(posts):
         "lang": SITE_LANGUAGE,
         "title": "Post | YOONKIWOONG",
         "menu": render_menu("Post", "page"),
+        "language_chip": "",
+        "language_links": "",
         "content": list_content,
         "meta_tags": meta_tags,
         "canonical_url": "https://yoonkiwoong.github.io/post/"
@@ -456,21 +514,22 @@ def format_feed_date(date):
 def generate_feed(posts):
     entries = ""
     for post in posts:
-        _, _, description = read_post(post)
+        version = get_version(post)
+        _, description = read_version(version)
         published_date = post["published_date"]
         # The id is the folder, not the URL: a new title changes the URL, and a reader
         # would then show the same post again as a new one
         entries += f'''
   <entry>
     <id>tag:yoonkiwoong.github.io,{post["folder_date"]}:{post["number"]}</id>
-    <title>{html.escape(post["title"])}</title>
-    <link href="https://yoonkiwoong.github.io/{post["url"]}"/>
+    <title>{html.escape(version["title"])}</title>
+    <link href="https://yoonkiwoong.github.io/{version["url"]}"/>
     <published>{format_feed_date(published_date)}</published>
-    <updated>{format_feed_date(post["updated_date"] or published_date)}</updated>
+    <updated>{format_feed_date(version["updated_date"] or published_date)}</updated>
     <summary>{html.escape(description)}</summary>
   </entry>'''
 
-    latest_date = max(post["updated_date"] or post["published_date"] for post in posts)
+    latest_date = max(get_version(post)["updated_date"] or post["published_date"] for post in posts)
     write_file(PUBLIC_DIRECTORY / "feed.xml", f'''<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
   <id>https://yoonkiwoong.github.io/</id>
@@ -483,8 +542,8 @@ def generate_feed(posts):
 ''')
 
 
-def generate_sitemap(posts):
-    urls = ["", "about/", "post/"] + [post["url"] for post in posts]
+def generate_sitemap(about_urls, posts):
+    urls = ["", *about_urls, "post/"] + [version["url"] for post in posts for version in post["versions"].values()]
     locations = "\n".join(f"  <url><loc>https://yoonkiwoong.github.io/{url}</loc></url>" for url in urls)
     write_file(PUBLIC_DIRECTORY / "sitemap.xml", f'''<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
@@ -499,7 +558,7 @@ def main():
     initialize_directory(PUBLIC_DIRECTORY)
     copy_static_files()
 
-    generate_about()
+    about_urls = generate_about()
 
     posts = collect_posts()
     generate_post_list(posts)
@@ -509,7 +568,7 @@ def main():
     generate_index(posts)
 
     generate_feed(posts)
-    generate_sitemap(posts)
+    generate_sitemap(about_urls, posts)
 
     print("Build Complete")
 
