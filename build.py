@@ -1,4 +1,5 @@
 import html
+import math
 import re
 import shutil
 import struct
@@ -284,6 +285,31 @@ def read_icon(name):
     return icon.replace('<svg ', '<svg aria-hidden="true" ', 1)
 
 
+# The hands in time-outline, which show three o'clock
+CLOCK_HANDS = "M256 128v144h96"
+CLOCK_CENTER = 256
+HOUR_HAND_LENGTH = 80
+MINUTE_HAND_LENGTH = 128
+
+
+# A turn is the part of the whole circle that the hand has gone since twelve o'clock
+def get_hand_end(turn, length):
+    angle = turn * 2 * math.pi
+    return f"{CLOCK_CENTER + length * math.sin(angle):.1f} {CLOCK_CENTER - length * math.cos(angle):.1f}"
+
+
+# An Easter egg: the clock next to Published shows the time of the first commit of the post
+def render_published_clock(published_time):
+    clock = read_icon("time-outline")
+    if not published_time:
+        return clock
+    minute_turn = published_time.minute / 60
+    hour_turn = (published_time.hour % 12 + minute_turn) / 12
+    hour_hand_end = get_hand_end(hour_turn, HOUR_HAND_LENGTH)
+    minute_hand_end = get_hand_end(minute_turn, MINUTE_HAND_LENGTH)
+    return clock.replace(CLOCK_HANDS, f"M{hour_hand_end}L{CLOCK_CENTER} {CLOCK_CENTER}L{minute_hand_end}")
+
+
 def render_post(post, language, previous_post=None, next_post=None):
     translation = post["translations"][language]
     published_date, updated_date = post["published_date"], translation["updated_date"]
@@ -325,7 +351,7 @@ def render_post(post, language, previous_post=None, next_post=None):
     post_content = render_template("post.html", {
         "title": escaped_title,
         "content": content,
-        "published_icon": read_icon("time-outline"),
+        "published_icon": render_published_clock(post["published_time"]),
         "published_date": published_date,
         "updated_meta": updated_meta,
         "post_nav": post_navigation
@@ -353,8 +379,8 @@ def render_post(post, language, previous_post=None, next_post=None):
 
 # Scoped to the directory, not the markdown file: git cannot commit an empty directory,
 # so its first commit is when the post first landed. A file-scoped lookup would instead
-# reset the date whenever the post is renamed, because --follow does not survive --reverse.
-def get_published_date(post_directory):
+# reset the time whenever the post is renamed, because --follow does not survive --reverse.
+def get_published_time(post_directory):
     try:
         published_result = subprocess.run(
             ['git', 'log', '--format=%aI', '--reverse', '--', str(post_directory)],
@@ -362,9 +388,8 @@ def get_published_date(post_directory):
             text=True,
             check=True
         )
-        published_date_iso = published_result.stdout.strip().split('\n')[0]
-        published_date = datetime.fromisoformat(published_date_iso).strftime('%Y-%m-%d')
-        return published_date
+        published_time_iso = published_result.stdout.strip().split('\n')[0]
+        return datetime.fromisoformat(published_time_iso)
     except (subprocess.CalledProcessError, ValueError):
         return None
 
@@ -484,11 +509,13 @@ def collect_posts():
             raise SystemExit(f"Two posts share /{post_url}: {directory_by_url[post_url]} and {post_directory}")
         directory_by_url[post_url] = post_directory
 
+        published_time = get_published_time(post_directory)
         posts.append({
             "directory_date": directory_date,
             "number": number,
             # Posts without git history (new posts before their first commit) fall back to the directory date
-            "published_date": get_published_date(post_directory) or directory_date,
+            "published_date": published_time.strftime('%Y-%m-%d') if published_time else directory_date,
+            "published_time": published_time,
             "old_urls": [f"post/{directory_date}/{old_slug}/" for old_slug in old_slugs],
             "directory": post_directory,
             "translations": {
