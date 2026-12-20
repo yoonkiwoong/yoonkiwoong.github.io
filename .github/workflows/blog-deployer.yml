@@ -97,8 +97,8 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v5
 
-  # 버전은 YYMMDD.NNN(Asia/Seoul). main 푸시마다가 아니라 deploy 성공 뒤에 태그해서,
-  # 태그가 "실제로 배포된 버전"을 뜻한다.
+  # The version is YYMMDD.NNN (Asia/Seoul). The tag comes after a deploy succeeds, not with every push to main,
+  # so a tag is always a version that was really deployed.
   publish-release:
     if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
@@ -110,7 +110,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ needs.sync-design.outputs.sha || github.sha }}
-          # 오늘 날짜의 기존 태그와 직전 태그 이후 커밋 목록을 읽으려면 전체 이력이 필요하다
+          # Reading today's tags and the commits since the last tag needs the whole history
           fetch-depth: 0
 
       - name: Tag and create release
