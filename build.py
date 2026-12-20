@@ -67,10 +67,16 @@ def copy_static_files():
             shutil.copy(source, target)
 
 
+# How every PNG and JPEG file starts. The name cannot tell: .jpeg and .JPG are photos too.
+PNG_START = b'\x89PNG'
+JPEG_START = b'\xff\xd8'
+
+
 # Both language versions share the images one level above the language folders
 def copy_assets(source_directory, target_directory):
-    for image_file in source_directory.glob("*.[jp][pn]g"):
-        shutil.copy(image_file, target_directory)
+    for file in source_directory.iterdir():
+        if file.is_file() and file.read_bytes().startswith((PNG_START, JPEG_START)):
+            shutil.copy(file, target_directory)
 
 
 def make_url_slug(text):
@@ -118,11 +124,11 @@ def read_exif_orientation(exif):
 # The width and height a browser shows. Python has no image reader, and a library would be a new dependency.
 def read_image_size(image_file):
     data = image_file.read_bytes()
-    if data.startswith(b'\x89PNG'):
+    if data.startswith(PNG_START):
         return struct.unpack('>II', data[16:24])
 
     is_on_its_side = False
-    position = 2 if data.startswith(b'\xff\xd8') else len(data)
+    position = len(JPEG_START) if data.startswith(JPEG_START) else len(data)
     while position < len(data):
         marker = data[position + 1]
         segment_end = position + 2 + int.from_bytes(data[position + 2:position + 4], "big")
