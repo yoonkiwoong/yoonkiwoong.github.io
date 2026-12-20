@@ -1,11 +1,14 @@
 import html
 import re
 import shutil
+import struct
 import subprocess
 import markdown
 from pathlib import Path
 from datetime import datetime
 from itertools import groupby
+from urllib.parse import unquote
+from markdown.treeprocessors import Treeprocessor
 
 CONTENT_DIRECTORY = Path("content")
 POSTS_DIRECTORY = Path("content/posts")
@@ -101,11 +104,70 @@ def convert_alerts(converted_html):
 CODE_BLOCK_PATTERN = re.compile(r'<pre><code class="language-([\w+-]+)">')
 
 
+# A phone saves a photo the way its sensor sees it, and notes in EXIF how to turn it. From 5 up, it lies on its side.
+def read_exif_orientation(exif):
+    byte_order = "little" if exif.startswith(b'II') else "big"
+    entries_start = int.from_bytes(exif[4:8], byte_order) + 2
+    entry_count = int.from_bytes(exif[entries_start - 2:entries_start], byte_order)
+    for entry in range(entries_start, entries_start + 12 * entry_count, 12):
+        if int.from_bytes(exif[entry:entry + 2], byte_order) == 0x0112:
+            return int.from_bytes(exif[entry + 8:entry + 10], byte_order)
+    return 1
+
+
+# The width and height a browser shows. Python has no image reader, and a library would be a new dependency.
+def read_image_size(image_file):
+    data = image_file.read_bytes()
+    if data.startswith(b'\x89PNG'):
+        return struct.unpack('>II', data[16:24])
+
+    is_on_its_side = False
+    position = 2 if data.startswith(b'\xff\xd8') else len(data)
+    while position < len(data):
+        marker = data[position + 1]
+        segment_end = position + 2 + int.from_bytes(data[position + 2:position + 4], "big")
+        segment = data[position + 4:segment_end]
+        if marker == 0xE1 and segment.startswith(b'Exif\0\0'):
+            is_on_its_side = read_exif_orientation(segment[6:]) >= 5
+        # C0 to CF start the picture and hold its size, except these three, which hold tables
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            height, width = struct.unpack('>HH', segment[1:5])
+            return (height, width) if is_on_its_side else (width, height)
+        position = segment_end
+    raise SystemExit(f"Cannot read the size of {image_file}. Use a PNG or JPEG file.")
+
+
+# The same as max-height of `p > img` in design.css
+MAX_IMAGE_HEIGHT = 480
+
+
+# The size lets the browser keep the space before an image arrives, so the text below does not move.
+# Only images written in Markdown are here. An <img> written as HTML keeps the size its author gives it.
+class ImageSizes(Treeprocessor):
+    def __init__(self, image_directory):
+        super().__init__()
+        self.image_directory = image_directory
+
+    def run(self, root):
+        for parent in root.iter():
+            for image in parent.findall("img"):
+                source = image.get("src")
+                if not source.startswith("../"):
+                    continue
+                width, height = read_image_size(self.image_directory / unquote(source.removeprefix("../")))
+                image.set("width", str(width))
+                image.set("height", str(height))
+                # design.css gives `p > img` an automatic width, and Chrome keeps no space for that until the image arrives
+                if parent.tag == "p":
+                    shown_width = min(width, MAX_IMAGE_HEIGHT * width / height)
+                    image.set("style", f"width: min(100%, {shown_width:.2f}px)")
+
+
 # In the repository an image is one level above the document, and on the site it is next to the page
 PARENT_IMAGE_PATTERN = re.compile(r'(<img\b[^>]*?\ssrc=")\.\./')
 
 
-def convert_markdown_to_html(raw_text, add_anchors=True):
+def convert_markdown_to_html(raw_text, image_directory, add_anchors=True):
     # sane_lists: a switch between - and 1. starts a new list, as on GitHub; without it the two merge
     # and the items at the seam get wrapped in paragraphs, which widens their spacing
     extensions = ['fenced_code', 'tables', 'footnotes', 'sane_lists']
@@ -116,8 +178,10 @@ def convert_markdown_to_html(raw_text, add_anchors=True):
         # An empty marker keeps a literal [TOC] in a post as text instead of a table of contents.
         extensions.append('toc')
         extension_configs['toc'] = {'slugify': lambda text, separator: make_url_slug(text), 'marker': ''}
-    converted_html = markdown.markdown(convert_strikethrough(raw_text),
-                                       extensions=extensions, extension_configs=extension_configs)
+    converter = markdown.Markdown(extensions=extensions, extension_configs=extension_configs)
+    # 15 runs it after the inline step (20), which makes the img elements, and before the output is tidied (10)
+    converter.treeprocessors.register(ImageSizes(image_directory), "image_sizes", 15)
+    converted_html = converter.convert(convert_strikethrough(raw_text))
     converted_html = CODE_BLOCK_PATTERN.sub(r'<pre data-lang="\1"><code>', converted_html)
     converted_html = convert_alerts(converted_html)
     converted_html = PARENT_IMAGE_PATTERN.sub(r'\1', converted_html)
@@ -198,7 +262,7 @@ def render_meta_tags(title, description, image_url, url, page_type="website"):
 
 
 def read_version(version):
-    post_body = convert_markdown_to_html(SLUG_PATTERN.sub('', read_file(version["path"])))
+    post_body = convert_markdown_to_html(SLUG_PATTERN.sub('', read_file(version["path"])), version["path"].parent.parent)
     description = extract_first_paragraph(post_body) or version["title"]
     return post_body, description
 
@@ -335,7 +399,7 @@ def generate_about():
     urls = {language: make_language_url("about/", language) for language, about_file in about_files.items() if about_file.exists()}
 
     for language, url in urls.items():
-        content_html = convert_markdown_to_html(read_file(about_files[language]), add_anchors=False)
+        content_html = convert_markdown_to_html(read_file(about_files[language]), about_directory, add_anchors=False)
         description = extract_first_paragraph(content_html) or "About YOONKIWOONG"
 
         meta_tags = render_meta_tags(
