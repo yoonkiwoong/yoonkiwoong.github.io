@@ -63,7 +63,7 @@ jobs:
         with:
           ref: ${{ needs.sync-design.outputs.sha || github.sha }}
           submodules: true
-          # build.py derives published/updated dates from git log,
+          # scripts/build.py derives published/updated dates from git log,
           # which needs the full history (the default shallow clone has only HEAD).
           fetch-depth: 0
 
@@ -78,7 +78,7 @@ jobs:
           pip install markdown
 
       - name: Build site
-        run: python build.py
+        run: python scripts/build.py
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5
