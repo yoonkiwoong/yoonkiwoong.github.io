@@ -22,4 +22,4 @@ Put images in the numbered directory, outside the language directories, and writ
 
 To add the other language, put its file in the other language directory. The Korean translation has `ko/` at the end of the URL (`/post/2026-12-18/why-i-added-rss/ko/`). When a post has both, each page shows a chip that links to the other one, and the post list, the homepage and the feed show the English translation. About works the same way: `content/about/en/about.md` and `content/about/ko/about.md`.
 
-Push to `main` and GitHub Actions builds the site and deploys it to GitHub Pages. The design comes from the [design](https://github.com/yoonkiwoong/design) submodule, so clone with `--recurse-submodules`. To build locally, `pip install markdown` and run `python build.py`; the output goes to `public/`.
+Push to `main` and GitHub Actions builds the site and deploys it to GitHub Pages. The design comes from the [design](https://github.com/yoonkiwoong/design) submodule, so clone with `--recurse-submodules`. To build locally, `pip install markdown` and run `python scripts/build.py` at the top of the repository; the output goes to `public/`.
