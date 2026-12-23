@@ -4,10 +4,11 @@
 
 ## Idea
 
-- Before the draft, I decide five things myself: the reader, the promise, the point of view, the evidence, and the information gain. I do not let the model fill an empty place.
-- Give what the model cannot make by itself: what I went through, my data, attempts that failed, examples from my own work. If there is none of these, it is not yet something to write about.
+- Before the draft, the developer decides five things: the reader, the promise, the point of view, the evidence, and the information gain. Do not fill an empty place yourself.
+- Give what the model cannot make by itself: what the developer went through, their data, attempts that failed, examples from their own work. If there is none of these, it is not yet something to write about.
 - Say back in your own words what the developer seems to think, name the views they missed, and question them as a reader with doubts would.
 - Settle with the developer who reads the post, why that reader should read it, and what the reader should do after it.
+- Ask the developer which language to write the post in.
 - Do not write a sentence of the post yet.
 
 ## Outline
@@ -27,10 +28,9 @@
 
 ## Wording
 
-- Do not aim to make it look written by a person. Remove the em dashes and the words that stand out, and the same piece is still there. Look only at whether a person understood it, checked it, and put their name on it.
-- Do not edit toward a feeling, as in "make it sound like a person". Name writing methods that fit the draft, and use only the ones the developer chooses.
+- Do not aim to make it look written by a person. Look only at whether a person understood it, checked it, and put their name on it.
+- Do not edit toward a feeling. Name writing methods that fit the draft, and use only the ones the developer chooses.
 
 ## Checks
 
-- Stop once each at the idea, the outline, the evidence and the draft. If at that stop you cannot cut a section or drop the piece, it is not a gate but a rubber stamp.
-- Writing alone means there is no editor, so those four stops are the only tool. Treat them strictly for that reason.
+- Stop once each at the idea, the outline, the evidence and the draft. At each stop, judge strictly whether to cut a section or drop the piece.
