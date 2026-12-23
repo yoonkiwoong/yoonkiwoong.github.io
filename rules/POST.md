@@ -5,7 +5,7 @@
 ## Idea
 
 - Before the draft, the developer decides five things: the reader, the promise, the point of view, the evidence, and the information gain. Do not fill an empty place yourself.
-- Give what the model cannot make by itself: what the developer went through, their data, attempts that failed, examples from their own work. If there is none of these, it is not yet something to write about.
+- Ask the developer for what they went through, their data, attempts that failed, and examples from their own work. When there is none of these, do not start the post.
 - Say back in your own words what the developer seems to think, name the views they missed, and question them as a reader with doubts would.
 - Settle with the developer who reads the post, why that reader should read it, and what the reader should do after it.
 - Ask the developer which language to write the post in.
@@ -33,4 +33,4 @@
 
 ## Checks
 
-- Stop once each at the idea, the outline, the evidence and the draft. At each stop, judge strictly whether to cut a section or drop the piece.
+- Stop once each at the idea, the outline, the evidence and the draft. At each stop, decide whether to cut a section or drop the piece, and do it before you go on.
